@@ -1,0 +1,122 @@
+---
+title: "Emax Corporation - Goal Programming (lightweight)"
+author: "Hayden L."
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=FALSE, warning=FALSE)
+```
+
+# Problem statement and variable definitions
+
+We have three products. Definition:
+
+- \(x_1,x_2,x_3 \ge 0\): production rates of Products 1, 2, and 3.
+- \(y_{1}^{+}, y_{1}^{-} \ge 0\): amount *over* and *under* the employment-level goal, respectively.
+- \(y_{2}^{+}, y_{2}^{-} \ge 0\): amount *over* and *under* the earnings-next-year goal, respectively.
+
+**Data (per unit production):**
+
+- Total profit (millions): Product1 = 20, Product2 = 15, Product3 = 25.
+- Employment (hundreds of employees): Product1 = 6, Product2 = 4, Product3 = 5.  Goal: 50 (hundreds).
+- Earnings next year (millions): Product1 = 8, Product2 = 7, Product3 = 5.  Goal: 75 (millions).
+
+# 1. Algebraic expressions
+
+Total profit:
+\[
+P = 20x_1 + 15x_2 + 25x_3.
+\]
+
+Employment goal equation (actual + under - over = target):
+\[
+6x_1 + 4x_2 + 5x_3 + y_1^- - y_1^+ = 50.
+\]
+
+Earnings-next-year goal equation:
+\[
+8x_1 + 7x_2 + 5x_3 + y_2^- - y_2^+ = 75.
+\]
+
+Change in employment (absolute change) is
+\[
+C = |6x_1 + 4x_2 + 5x_3 - 50| = y_1^+ + y_1^-.
+\]
+
+Decrease in next-year earnings (if any) is
+\[
+D = \max\{0,\,75 - (8x_1+7x_2+5x_3)\} = y_2^-.
+\]
+
+# 2. Management's objective in variables
+
+Given \(Z = P - 6C - 3D\), substituting:
+\[
+\text{Maximize } Z = 20x_1 + 15x_2 + 25x_3 \;-\;6(y_1^+ + y_1^-) \;-\;3y_2^-.
+\]
+
+# 3. Linear programming formulation and solution
+
+We solve the LP:
+
+Maximize \(Z\) as above subject to
+\[
+\begin{aligned}
+6x_1 + 4x_2 + 5x_3 - y_1^+ + y_1^- &= 50,\\
+8x_1 + 7x_2 + 5x_3 - y_2^+ + y_2^- &= 75,\\
+x_1,x_2,x_3,y_1^+,y_1^-,y_2^+,y_2^- &\ge 0.
+\end{aligned}
+\]
+
+We solve using `lpSolve::lp` (note lpSolve minimizes by default; we in this instance convert to a minimization by negating the objective).
+
+```{r solve, echo=TRUE}
+# solve with lpSolve
+if (!require(lpSolve)) install.packages("lpSolve", repos="https://cloud.r-project.org")
+library(lpSolve)
+
+# Objective coefficients: order variables as
+# x1, x2, x3, y1_plus, y1_minus, y2_plus, y2_minus
+obj = c(20, 15, 25, -6, -6, 0, -3)
+
+# Constraints (equalities)
+# 6x1 +4x2 +5x3 - y1+ + y1- =50
+# 8x1 +7x2 +5x3     - y2+ + y2- =75
+const_mat = matrix(c(
+  6, 4, 5, -1, 1,  0,  0,
+  8, 7, 5,  0, 0, -1,  1
+), nrow=2, byrow=TRUE)
+
+const_dir = c("=", "=")
+const_rhs = c(50, 75)
+
+# lpSolve minimizes; to maximize we minimize the negative objective
+res = lp(direction = "max",
+         objective.in = obj,
+         const.mat = const_mat,
+         const.dir = const_dir,
+         const.rhs = const_rhs,
+         all.int = FALSE)  # continuous
+
+res$status  # 0 means success
+res$objval
+solution = setNames(res$solution, c("x1","x2","x3","y1_plus","y1_minus","y2_plus","y2_minus"))
+solution
+```
+
+**Interpretation of the solution**
+
+```{r interpret, echo=TRUE}
+solution
+cat(sprintf("\\nMaximized objective Z = %.2f (units: millions)\n", res$objval))
+
+P = 20*solution["x1"] + 15*solution["x2"] + 25*solution["x3"]
+C = solution["y1_plus"] + solution["y1_minus"]
+D = solution["y2_minus"]
+
+cat(sprintf("Total profit P = %.2f million\n", P))
+cat(sprintf("Change in employment C = %.2f (in table units: hundreds of employees)\n", C))
+cat(sprintf("Decrease in next-year earnings D = %.2f million\n", D))
+```
